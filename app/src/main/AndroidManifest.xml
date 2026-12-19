@@ -7,7 +7,9 @@
 
     <application
         android:allowBackup="true"
-        android:label="RawCam60 Pro"
+        android:icon="@drawable/ic_app_logo"
+        android:roundIcon="@drawable/ic_app_logo"
+        android:label="RawCam Pro"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
         <activity
             android:name=".MainActivity"
