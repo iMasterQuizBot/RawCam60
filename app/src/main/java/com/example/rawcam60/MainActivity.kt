@@ -2,15 +2,18 @@ package com.example.rawcam60
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
-import android.media.ImageReader
+import android.hardware.camera2.params.TonemapCurve
+import android.media.MediaRecorder
+import android.net.Uri
 import android.os.*
+import android.provider.MediaStore
 import android.util.Range
 import android.util.Size
 import android.view.Surface
@@ -21,44 +24,39 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.io.BufferedOutputStream
-import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.ArrayBlockingQueue
+import java.text.SimpleDateFormat
+import java.util.*
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var textureView: TextureView
     private lateinit var tvStats: TextView
     private lateinit var btnRecord: Button
+    private lateinit var btnLogMode: Button
+    private lateinit var btnRes: Button
 
     private lateinit var cameraManager: CameraManager
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
-    private var rawImageReader: ImageReader? = null
+    private var cameraId: String = "0"
 
     private var backgroundThread: HandlerThread? = null
     private var backgroundHandler: Handler? = null
 
-    private var rawSize: Size = Size(4000, 3000)
-    private var previewSize: Size = Size(1280, 720)
-    private var halReportedMaxFps: Double = 0.0
+    private var mediaRecorder: MediaRecorder? = null
+    private var currentVideoUri: Uri? = null
+    private var currentPfd: ParcelFileDescriptor? = null
+
+    private var isRecording = false
+    private var isFlatLog = true
+    private var is4K = true
+    private var supportsContrastCurve = false
+    private var targetFpsRange = Range(60, 60)
 
     private var frameCount = 0
     private var lastFpsTime = System.currentTimeMillis()
-    private var currentFps = 0.0
-
-    private val isRecording = AtomicBoolean(false)
-    private val droppedFrames = AtomicInteger(0)
-    private val savedFrames = AtomicInteger(0)
-    private val frameQueue = ArrayBlockingQueue<ByteArray>(10)
-    private val writerExecutor = Executors.newSingleThreadExecutor()
-    private var outputStream: BufferedOutputStream? = null
-    private var currentRawFile: File? = null
+    private var liveFps = 0.0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,29 +65,49 @@ class MainActivity : AppCompatActivity() {
         textureView = findViewById(R.id.textureView)
         tvStats = findViewById(R.id.tvStats)
         btnRecord = findViewById(R.id.btnRecord)
+        btnLogMode = findViewById(R.id.btnLogMode)
+        btnRes = findViewById(R.id.btnRes)
         cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
 
-        btnRecord.setOnClickListener {
-            if (isRecording.get()) stopRecording() else startRecording()
+        btnLogMode.setOnClickListener {
+            if (isRecording) return@setOnClickListener
+            isFlatLog = !isFlatLog
+            btnLogMode.text = if (isFlatLog) "PROFILE: FLAT LOG" else "PROFILE: NATURAL"
+            btnLogMode.setBackgroundColor(if (isFlatLog) 0xFF2E7D32.toInt() else 0xFF555555.toInt())
+            startPreviewSession()
         }
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 101)
+        btnRes.setOnClickListener {
+            if (isRecording) return@setOnClickListener
+            is4K = !is4K
+            btnRes.text = if (is4K) "4K 60FPS" else "1080P 60FPS"
+            updateStatsUI()
+        }
+
+        btnRecord.setOnClickListener {
+            if (isRecording) stopRecording() else startRecording()
+        }
+
+        requestNeededPermissions()
+    }
+
+    private fun requestNeededPermissions() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (needed.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 101)
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            if (textureView.isAvailable) openRawCamera()
-        } else {
-            tvStats.text = "Camera permission denied!"
+        if (requestCode == 101 && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            if (textureView.isAvailable) openCamera()
         }
     }
 
@@ -97,14 +115,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         startBackgroundThread()
         if (textureView.isAvailable) {
-            openRawCamera()
+            openCamera()
         } else {
             textureView.surfaceTextureListener = surfaceTextureListener
         }
     }
 
     override fun onPause() {
-        stopRecording()
+        if (isRecording) stopRecording()
         closeCamera()
         stopBackgroundThread()
         super.onPause()
@@ -112,7 +130,7 @@ class MainActivity : AppCompatActivity() {
 
     private val surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-            openRawCamera()
+            openCamera()
         }
         override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, w: Int, h: Int) {}
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture) = true
@@ -120,45 +138,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun openRawCamera() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-            != PackageManager.PERMISSION_GRANTED
-        ) return
+    private fun openCamera() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
 
-        val cameraId = findMainRawCameraId() ?: run {
-            tvStats.text = "ERROR: No RAW_SENSOR capable back camera found."
-            return
-        }
+        cameraId = findBackCameraId() ?: "0"
+        val chars = cameraManager.getCameraCharacteristics(cameraId)
 
-        val characteristics = cameraManager.getCameraCharacteristics(cameraId)
-        val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
+        // चेक करें कि Flat Log TonemapCurve सपोर्टेड है या नहीं
+        val toneModes = chars.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES) ?: intArrayOf()
+        supportsContrastCurve = toneModes.contains(CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
 
-        val rawSizes = map.getOutputSizes(ImageFormat.RAW_SENSOR)
-        if (rawSizes.isNullOrEmpty()) {
-            tvStats.text = "ERROR: RAW_SENSOR sizes not exposed by HAL."
-            return
-        }
-
-        rawSize = rawSizes.maxByOrNull { it.width * it.height } ?: rawSizes[0]
-
-        val minDurationNs = map.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, rawSize)
-        halReportedMaxFps = if (minDurationNs > 0) 1_000_000_000.0 / minDurationNs else 0.0
-
-        val previewSizes = map.getOutputSizes(SurfaceTexture::class.java)
-        previewSize = previewSizes.firstOrNull { it.width == 1280 && it.height == 720 }
-            ?: previewSizes.minByOrNull { abs(it.width - 1280) }
-            ?: Size(1280, 720)
-
-        rawImageReader = ImageReader.newInstance(
-            rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, 6
-        ).apply {
-            setOnImageAvailableListener(onRawImageAvailable, backgroundHandler)
-        }
+        // सबसे बढ़िया 60fps रेंज चुनें
+        val fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: arrayOf()
+        targetFpsRange = fpsRanges.firstOrNull { it.lower == 60 && it.upper == 60 }
+            ?: fpsRanges.firstOrNull { it.upper == 60 }
+            ?: Range(30, 30)
 
         cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
             override fun onOpened(camera: CameraDevice) {
                 cameraDevice = camera
-                createRawCaptureSession()
+                startPreviewSession()
             }
             override fun onDisconnected(camera: CameraDevice) {
                 camera.close()
@@ -172,159 +171,232 @@ class MainActivity : AppCompatActivity() {
         }, backgroundHandler)
     }
 
-    private fun findMainRawCameraId(): String? {
+    private fun findBackCameraId(): String? {
         for (id in cameraManager.cameraIdList) {
             val chars = cameraManager.getCameraCharacteristics(id)
-            val facing = chars.get(CameraCharacteristics.LENS_FACING)
-            val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
-            if (facing == CameraCharacteristics.LENS_FACING_BACK &&
-                caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
-            ) {
+            if (chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) {
                 return id
             }
         }
         return null
     }
 
-    private fun createRawCaptureSession() {
+    private fun applyProSettings(builder: CaptureRequest.Builder) {
+        // 1. 60 FPS लॉक
+        builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFpsRange)
+
+        // 2. Samsung की Over-sharpening और Plastic Noise Reduction बंद करें
+        builder.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
+        builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
+        builder.set(CaptureRequest.HOT_PIXEL_MODE, CaptureRequest.HOT_PIXEL_MODE_FAST)
+
+        // 3. Color Grading के लिए Flat / Log-Style Tonemap Curve
+        if (isFlatLog && supportsContrastCurve) {
+            val flatCurvePoints = floatArrayOf(
+                0.00f, 0.06f,
+                0.10f, 0.24f,
+                0.25f, 0.44f,
+                0.50f, 0.64f,
+                0.75f, 0.80f,
+                1.00f, 0.94f
+            )
+            val curve = TonemapCurve(flatCurvePoints, flatCurvePoints, flatCurvePoints)
+            builder.set(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_CONTRAST_CURVE)
+            builder.set(CaptureRequest.TONEMAP_CURVE, curve)
+        } else {
+            builder.set(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_FAST)
+        }
+    }
+
+    private fun startPreviewSession() {
         val device = cameraDevice ?: return
         val texture = textureView.surfaceTexture ?: return
-        texture.setDefaultBufferSize(previewSize.width, previewSize.height)
-
+        texture.setDefaultBufferSize(1920, 1080)
         val previewSurface = Surface(texture)
-        val rawSurface = rawImageReader!!.surface
 
-        val outputs = listOf(
-            OutputConfiguration(previewSurface),
-            OutputConfiguration(rawSurface)
-        )
+        captureSession?.close()
+        captureSession = null
 
         val sessionConfig = SessionConfiguration(
             SessionConfiguration.SESSION_REGULAR,
-            outputs,
+            listOf(OutputConfiguration(previewSurface)),
             Executors.newSingleThreadExecutor(),
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
                     captureSession = session
-                    startRawStream(previewSurface, rawSurface)
+                    val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                        addTarget(previewSurface)
+                        applyProSettings(this)
+                    }
+                    session.setRepeatingRequest(builder.build(), fpsCaptureCallback, backgroundHandler)
                 }
                 override fun onConfigureFailed(session: CameraCaptureSession) {
-                    runOnUiThread { tvStats.text = "Session Config Failed!" }
+                    runOnUiThread { tvStats.text = "Preview Config Failed" }
                 }
             }
         )
         device.createCaptureSession(sessionConfig)
     }
 
-    private fun startRawStream(previewSurface: Surface, rawSurface: Surface) {
-        val device = cameraDevice ?: return
-        val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_MANUAL).apply {
-            addTarget(previewSurface)
-            addTarget(rawSurface)
-
-            set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_OFF)
-            set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-            set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
-            set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_OFF)
-            set(CaptureRequest.HOT_PIXEL_MODE, CaptureRequest.HOT_PIXEL_MODE_OFF)
-            set(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_OFF)
-
-            set(CaptureRequest.SENSOR_FRAME_DURATION, 16_666_666L)
-            set(CaptureRequest.SENSOR_EXPOSURE_TIME, 10_000_000L)
-            set(CaptureRequest.SENSOR_SENSITIVITY, 800)
-            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(60, 60))
-        }
-
-        captureSession?.setRepeatingRequest(builder.build(), null, backgroundHandler)
-    }
-
-    private val onRawImageAvailable = ImageReader.OnImageAvailableListener { reader ->
-        val image = reader.acquireNextImage() ?: return@OnImageAvailableListener
-        try {
-            frameCount++
-            val now = System.currentTimeMillis()
-            if (now - lastFpsTime >= 1000) {
-                currentFps = frameCount * 1000.0 / (now - lastFpsTime)
-                frameCount = 0
-                lastFpsTime = now
-                updateStatsUI()
-            }
-
-            if (isRecording.get()) {
-                val buffer = image.planes[0].buffer
-                val bytes = ByteArray(buffer.remaining())
-                buffer.get(bytes)
-                if (!frameQueue.offer(bytes)) {
-                    droppedFrames.incrementAndGet()
-                }
-            }
-        } finally {
-            image.close()
-        }
-    }
-
     private fun startRecording() {
-        val dir = getExternalFilesDir(null) ?: return
-        val timestamp = System.currentTimeMillis()
-        currentRawFile = File(dir, "RAW_${rawSize.width}x${rawSize.height}_$timestamp.raw")
-        val metaFile = File(dir, "RAW_${rawSize.width}x${rawSize.height}_$timestamp.txt")
+        val device = cameraDevice ?: return
+        val texture = textureView.surfaceTexture ?: return
 
-        metaFile.writeText(
-            "Width: ${rawSize.width}\nHeight: ${rawSize.height}\nFormat: RAW_SENSOR (16-bit unpacked Bayer)\n"
-        )
+        try {
+            val videoSize = if (is4K) Size(3840, 2160) else Size(1920, 1080)
+            val bitrate = if (is4K) 80_000_000 else 40_000_000 // 80 Mbps 4K / 40 Mbps 1080p
+            val hasAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-        outputStream = BufferedOutputStream(FileOutputStream(currentRawFile), 4 * 1024 * 1024)
-        droppedFrames.set(0)
-        savedFrames.set(0)
-        frameQueue.clear()
-        isRecording.set(true)
-
-        btnRecord.text = "STOP REC"
-
-        writerExecutor.execute {
-            while (isRecording.get() || frameQueue.isNotEmpty()) {
-                val frame = frameQueue.poll()
-                if (frame != null) {
-                    outputStream?.write(frame)
-                    savedFrames.incrementAndGet()
-                }
+            // MediaStore में सीधा Gallery के लिए MP4 फाइल बनाएँ (Movies/RawCam60)
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val profileTag = if (isFlatLog) "FLATLOG" else "NATURAL"
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "RawCam60_${profileTag}_$timeStamp.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/RawCam60")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
             }
-            outputStream?.flush()
-            outputStream?.close()
-            outputStream = null
+
+            currentVideoUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            currentPfd = currentVideoUri?.let { contentResolver.openFileDescriptor(it, "rw") }
+            val fd = currentPfd?.fileDescriptor ?: throw IllegalStateException("Cannot open Gallery file")
+
+            mediaRecorder = MediaRecorder(this).apply {
+                if (hasAudio) setAudioSource(MediaRecorder.AudioSource.MIC)
+                setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setOutputFile(fd)
+                setVideoEncodingBitRate(bitrate)
+                setVideoFrameRate(targetFpsRange.upper)
+                setVideoSize(videoSize.width, videoSize.height)
+                setVideoEncoder(MediaRecorder.VideoEncoder.HEVC)
+                if (hasAudio) {
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(192_000)
+                    setAudioSamplingRate(48_000)
+                }
+                setOrientationHint(90)
+                prepare()
+            }
+
+            texture.setDefaultBufferSize(1920, 1080)
+            val previewSurface = Surface(texture)
+            val recorderSurface = mediaRecorder!!.surface
+
+            captureSession?.close()
+            captureSession = null
+
+            val sessionConfig = SessionConfiguration(
+                SessionConfiguration.SESSION_REGULAR,
+                listOf(OutputConfiguration(previewSurface), OutputConfiguration(recorderSurface)),
+                Executors.newSingleThreadExecutor(),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        captureSession = session
+                        val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                            addTarget(previewSurface)
+                            addTarget(recorderSurface)
+                            applyProSettings(this)
+                        }
+                        session.setRepeatingRequest(builder.build(), fpsCaptureCallback, backgroundHandler)
+                        mediaRecorder?.start()
+                        isRecording = true
+                        runOnUiThread {
+                            btnRecord.text = "STOP REC"
+                            btnLogMode.isEnabled = false
+                            btnRes.isEnabled = false
+                            updateStatsUI()
+                        }
+                    }
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, "4K 60fps session failed, try 1080P", Toast.LENGTH_LONG).show()
+                        }
+                        cleanupRecorder(deleteFile = true)
+                        startPreviewSession()
+                    }
+                }
+            )
+            device.createCaptureSession(sessionConfig)
+
+        } catch (e: Exception) {
+            Toast.makeText(this, "Rec Error: ${e.message}", Toast.LENGTH_LONG).show()
+            cleanupRecorder(deleteFile = true)
         }
     }
 
     private fun stopRecording() {
-        if (!isRecording.get()) return
-        isRecording.set(false)
+        if (!isRecording) return
+        isRecording = false
+        try {
+            captureSession?.stopRepeating()
+            captureSession?.abortCaptures()
+            mediaRecorder?.stop()
+        } catch (_: Exception) {
+        }
+        cleanupRecorder(deleteFile = false)
+
         runOnUiThread {
-            btnRecord.text = "START RAW REC"
-            Toast.makeText(
-                this,
-                "Saved ${savedFrames.get()} frames to:\n${currentRawFile?.absolutePath}",
-                Toast.LENGTH_LONG
-            ).show()
+            btnRecord.text = "START REC"
+            btnLogMode.isEnabled = true
+            btnRes.isEnabled = true
+            Toast.makeText(this, "Video Saved to Gallery (Movies/RawCam60)!", Toast.LENGTH_LONG).show()
+            updateStatsUI()
+        }
+        startPreviewSession()
+    }
+
+    private fun cleanupRecorder(deleteFile: Boolean) {
+        try {
+            mediaRecorder?.reset()
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+
+        try {
+            currentPfd?.close()
+        } catch (_: Exception) {}
+        currentPfd = null
+
+        currentVideoUri?.let { uri ->
+            if (deleteFile) {
+                contentResolver.delete(uri, null, null)
+            } else {
+                val values = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                contentResolver.update(uri, values, null, null)
+            }
+        }
+        currentVideoUri = null
+    }
+
+    private val fpsCaptureCallback = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            frameCount++
+            val now = System.currentTimeMillis()
+            if (now - lastFpsTime >= 1000) {
+                liveFps = frameCount * 1000.0 / (now - lastFpsTime)
+                frameCount = 0
+                lastFpsTime = now
+                updateStatsUI()
+            }
         }
     }
 
     private fun updateStatsUI() {
-        val recStatus = if (isRecording.get()) {
-            "REC ON | Saved: ${savedFrames.get()} | Dropped: ${droppedFrames.get()}"
-        } else {
-            "STANDBY"
-        }
-        val text = """
-            RAW Size: ${rawSize.width} x ${rawSize.height}
-            HAL Reported Max: ${"%.1f".format(halReportedMaxFps)} FPS
-            LIVE ACTUAL RAW: ${"%.1f".format(currentFps)} FPS
-            Status: $recStatus
+        val resText = if (is4K) "4K (80 Mbps HEVC)" else "1080p (40 Mbps HEVC)"
+        val modeText = if (isFlatLog) "FLAT LOG (Color Grading)" else "NATURAL (No Sharpen)"
+        val recText = if (isRecording) "● RECORDING TO GALLERY" else "STANDBY"
+        val info = """
+            $resText | $modeText
+            LIVE FPS: ${"%.1f".format(liveFps)} (Target: ${targetFpsRange.upper})
+            ISP Sharpen: OFF | Noise Red: OFF
+            Status: $recText
         """.trimIndent()
-        runOnUiThread { tvStats.text = text }
+        runOnUiThread { tvStats.text = info }
     }
 
     private fun startBackgroundThread() {
-        backgroundThread = HandlerThread("RawCamBg").also { it.start() }
+        backgroundThread = HandlerThread("ProCamBg").also { it.start() }
         backgroundHandler = Handler(backgroundThread!!.looper)
     }
 
@@ -340,7 +412,5 @@ class MainActivity : AppCompatActivity() {
         captureSession = null
         cameraDevice?.close()
         cameraDevice = null
-        rawImageReader?.close()
-        rawImageReader = null
     }
 }
