@@ -15,24 +15,58 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:background="#99000000"
+        android:fontFamily="monospace"
         android:padding="16dp"
         android:paddingTop="40dp"
-        android:text="Initializing RAW Sensor..."
+        android:text="Initializing Pro Camera..."
         android:textColor="#00FF00"
-        android:textSize="14sp"
-        android:fontFamily="monospace" />
+        android:textSize="13sp" />
 
-    <Button
-        android:id="@+id/btnRecord"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="40dp"
-        android:backgroundTint="#D32F2F"
-        android:paddingHorizontal="28dp"
-        android:paddingVertical="14dp"
-        android:text="START RAW REC"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold" />
+        android:layout_gravity="bottom"
+        android:background="#AA000000"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnLogMode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:backgroundTint="#2E7D32"
+                android:text="PROFILE: FLAT LOG"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnRes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:backgroundTint="#1565C0"
+                android:text="4K 60FPS"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnRecord"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="#D32F2F"
+            android:paddingHorizontal="36dp"
+            android:paddingVertical="14dp"
+            android:text="START REC"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+    </LinearLayout>
 
 </FrameLayout>
