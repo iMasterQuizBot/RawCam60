@@ -10,12 +10,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Rule of Thirds Grid -->
+    <!-- Grid + Cinema Bars + Tap-to-Focus Overlay -->
     <com.example.rawcam60.GridOverlayView
         android:id="@+id/gridOverlay"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="visible" />
+        android:layout_height="match_parent" />
 
     <!-- TOP LIQUID GLASS HUD -->
     <LinearLayout
@@ -23,7 +22,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:layout_marginHorizontal="12dp"
-        android:layout_marginTop="36dp"
+        android:layout_marginTop="34dp"
         android:background="@drawable/bg_glass_panel"
         android:orientation="vertical"
         android:padding="12dp">
@@ -86,10 +85,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_glass_pill"
+                    android:background="@drawable/bg_glass_pill_active"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="5dp"
-                    android:text="60 FPS"
+                    android:text="60 FPS LOCK"
                     android:textColor="#FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -106,6 +105,30 @@
                     android:textColor="#FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnStab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_glass_pill_active"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="OIS: ON"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnCine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_glass_pill"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="CINE: OFF"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/btnFlash"
@@ -139,40 +162,54 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:layout_marginHorizontal="12dp"
-        android:layout_marginBottom="20dp"
+        android:layout_marginBottom="18dp"
         android:orientation="vertical">
 
-        <!-- EXPANDABLE PRO GRADING & MANUAL PANEL -->
+        <!-- EXPANDABLE PRO DRAWER (Denoise + Advanced Color Grading + Manual) -->
         <LinearLayout
             android:id="@+id/panelProControls"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/bg_glass_panel"
             android:orientation="vertical"
-            android:padding="14dp"
+            android:padding="12dp"
             android:visibility="gone">
 
-            <!-- Tab Toggle: Grading vs Manual -->
+            <!-- 3 Tabs: DENOISE/CLARITY | COLOR GRADE | MANUAL -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="8dp"
                 android:gravity="center"
                 android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tabClean"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_glass_pill_active"
+                    android:gravity="center"
+                    android:paddingVertical="6dp"
+                    android:text="DENOISE / CLARITY"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tabGrading"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="4dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_glass_pill_active"
+                    android:background="@drawable/bg_glass_pill"
                     android:gravity="center"
                     android:paddingVertical="6dp"
-                    android:text="COLOR GRADING"
+                    android:text="COLOR GRADE"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -185,129 +222,239 @@
                     android:paddingVertical="6dp"
                     android:text="MANUAL PRO"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Color Grading Sliders -->
-            <LinearLayout
-                android:id="@+id/boxGrading"
+            <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:layout_height="190dp"
+                android:fadeScrollbars="false">
 
-                <TextView
-                    android:id="@+id/tvContrastVal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Contrast: 0%"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
-
-                <SeekBar
-                    android:id="@+id/seekContrast"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="50" />
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tvShadowsVal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Shadows (Lift): 0%"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                    <!-- TAB 1: PARTICLE / NOISE REMOVAL & CLARITY -->
+                    <LinearLayout
+                        android:id="@+id/boxClean"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
 
-                <SeekBar
-                    android:id="@+id/seekShadows"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="50" />
+                        <TextView
+                            android:id="@+id/tvDenoiseVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Particle / Noise Removal: 0% (Pure RAW)"
+                            android:textColor="#38BDF8"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvHighlightsVal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Highlights (Gamma): 0%"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                        <SeekBar
+                            android:id="@+id/seekDenoise"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="0" />
 
-                <SeekBar
-                    android:id="@+id/seekHighlights"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="50" />
-            </LinearLayout>
+                        <TextView
+                            android:id="@+id/tvBlackCrushVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Shadow Noise Clean (Black Point): 0%"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
 
-            <!-- Manual Exposure & Focus Sliders -->
-            <LinearLayout
-                android:id="@+id/boxManual"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
+                        <SeekBar
+                            android:id="@+id/seekBlackCrush"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="0" />
 
-                <TextView
-                    android:id="@+id/btnAutoManual"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="6dp"
-                    android:background="@drawable/bg_glass_pill"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="4dp"
-                    android:text="EXPOSURE: AUTO (Tap for Manual)"
-                    android:textColor="#38BDF8"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvClarityVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Clarity / Sharpness: 0% (RAW Soft)"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
 
-                <TextView
-                    android:id="@+id/tvIsoVal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="ISO: 400"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                        <SeekBar
+                            android:id="@+id/seekClarity"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="0" />
 
-                <SeekBar
-                    android:id="@+id/seekIso"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="20" />
+                        <TextView
+                            android:id="@+id/btnRawDual"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_glass_pill_active"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="5dp"
+                            android:text="RAW PIC GALLERY CLARITY (DNG+JPG): ON"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
-                <TextView
-                    android:id="@+id/tvShutterVal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Shutter: 1/120s"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                    <!-- TAB 2: ADVANCED COLOR GRADING -->
+                    <LinearLayout
+                        android:id="@+id/boxGrading"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
-                <SeekBar
-                    android:id="@+id/seekShutter"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="50" />
+                        <TextView
+                            android:id="@+id/tvContrastVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Contrast: 0%"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
 
-                <TextView
-                    android:id="@+id/tvFocusVal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Focus: AUTO"
-                    android:textColor="#E2E8F0"
-                    android:textSize="11sp" />
+                        <SeekBar
+                            android:id="@+id/seekContrast"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="50" />
 
-                <SeekBar
-                    android:id="@+id/seekFocus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="100"
-                    android:progress="0" />
-            </LinearLayout>
+                        <TextView
+                            android:id="@+id/tvShadowsVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Shadows (Lift): 0%"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekShadows"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="50" />
+
+                        <TextView
+                            android:id="@+id/tvHighlightsVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Highlights (Gamma): 0%"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekHighlights"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="50" />
+
+                        <TextView
+                            android:id="@+id/tvTempVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Temperature (Cool / Warm): 0%"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekTemp"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="50" />
+
+                        <TextView
+                            android:id="@+id/tvTintVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Tint (Green / Magenta): 0%"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekTint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="50" />
+                    </LinearLayout>
+
+                    <!-- TAB 3: MANUAL EXPOSURE & FOCUS -->
+                    <LinearLayout
+                        android:id="@+id/boxManual"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/btnAutoManual"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:background="@drawable/bg_glass_pill"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="4dp"
+                            android:text="EXPOSURE: AUTO (Tap for Manual)"
+                            android:textColor="#38BDF8"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvIsoVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ISO: 400"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekIso"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="20" />
+
+                        <TextView
+                            android:id="@+id/tvShutterVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Shutter: 1/120s"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekShutter"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="50" />
+
+                        <TextView
+                            android:id="@+id/tvFocusVal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Focus: AUTO"
+                            android:textColor="#E2E8F0"
+                            android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekFocus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:max="100"
+                            android:progress="0" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
         </LinearLayout>
 
         <!-- LENS SWITCHER ROW -->
@@ -316,24 +463,24 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="10dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/bg_glass_pill"
             android:orientation="horizontal"
             android:padding="4dp" />
 
-        <!-- MAIN GLASS DECK (Modes + Shutter) -->
+        <!-- MAIN GLASS DECK -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_glass_panel"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <!-- 5 CAMERA MODES -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
+                android:layout_marginBottom="12dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -408,7 +555,7 @@
                 </LinearLayout>
             </HorizontalScrollView>
 
-            <!-- BOTTOM ACTION BAR: Pro Drawer | Shutter | Flip Cam -->
+            <!-- BOTTOM ACTION BAR -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -422,7 +569,7 @@
                     android:background="@drawable/bg_glass_pill"
                     android:paddingHorizontal="14dp"
                     android:paddingVertical="10dp"
-                    android:text="PRO / GRADE"
+                    android:text="PRO / CLEAN"
                     android:textColor="#38BDF8"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -432,11 +579,10 @@
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <!-- SHUTTER / REC BUTTON -->
                 <FrameLayout
                     android:id="@+id/btnShutter"
-                    android:layout_width="72dp"
-                    android:layout_height="72dp"
+                    android:layout_width="70dp"
+                    android:layout_height="70dp"
                     android:background="@drawable/bg_shutter_ring"
                     android:padding="7dp">
 
