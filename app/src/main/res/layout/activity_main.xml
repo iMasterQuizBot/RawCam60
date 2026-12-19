@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Grid + Cinema Bars + Tap-to-Focus Overlay -->
+    <!-- Grid + Horizon Level + Cinema Bars + Tap-to-Focus -->
     <com.example.rawcam60.GridOverlayView
         android:id="@+id/gridOverlay"
         android:layout_width="match_parent"
@@ -48,9 +48,22 @@
                 android:id="@+id/tvRecTimer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:fontFamily="monospace"
                 android:text="STANDBY"
                 android:textColor="#F87171"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_glass_pill"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="⚙ SET"
+                android:textColor="#FFFFFF"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -66,6 +79,19 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnAiCine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_glass_pill_active"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="AI CINE: ON"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnRes"
@@ -156,6 +182,39 @@
         </HorizontalScrollView>
     </LinearLayout>
 
+    <!-- AI CINEMA POST-PROCESSING BANNER -->
+    <LinearLayout
+        android:id="@+id/boxAiProgress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="24dp"
+        android:background="@drawable/bg_glass_panel"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="18dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvAiStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:fontFamily="monospace"
+            android:text="AI Cinema Grading..."
+            android:textColor="#38BDF8"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/progressAi"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="10" />
+    </LinearLayout>
+
     <!-- BOTTOM CONTROLS CONTAINER -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -165,7 +224,7 @@
         android:layout_marginBottom="18dp"
         android:orientation="vertical">
 
-        <!-- EXPANDABLE PRO DRAWER (Denoise + Advanced Color Grading + Manual) -->
+        <!-- EXPANDABLE PRO DRAWER -->
         <LinearLayout
             android:id="@+id/panelProControls"
             android:layout_width="match_parent"
@@ -176,7 +235,6 @@
             android:padding="12dp"
             android:visibility="gone">
 
-            <!-- 3 Tabs: DENOISE/CLARITY | COLOR GRADE | MANUAL -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -228,7 +286,7 @@
 
             <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="190dp"
+                android:layout_height="185dp"
                 android:fadeScrollbars="false">
 
                 <LinearLayout
@@ -236,7 +294,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <!-- TAB 1: PARTICLE / NOISE REMOVAL & CLARITY -->
+                    <!-- TAB 1: DENOISE & CLARITY -->
                     <LinearLayout
                         android:id="@+id/boxClean"
                         android:layout_width="match_parent"
@@ -387,7 +445,7 @@
                             android:progress="50" />
                     </LinearLayout>
 
-                    <!-- TAB 3: MANUAL EXPOSURE & FOCUS -->
+                    <!-- TAB 3: MANUAL PRO -->
                     <LinearLayout
                         android:id="@+id/boxManual"
                         android:layout_width="match_parent"
@@ -476,7 +534,6 @@
             android:orientation="vertical"
             android:padding="12dp">
 
-            <!-- 5 CAMERA MODES -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -555,7 +612,6 @@
                 </LinearLayout>
             </HorizontalScrollView>
 
-            <!-- BOTTOM ACTION BAR -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -612,4 +668,219 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+
+    <!-- APPLE-STYLE LIQUID GLASS SETTINGS OVERLAY -->
+    <FrameLayout
+        android:id="@+id/overlaySettings"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#CC050811"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="18dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginTop="24dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_glass_panel"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Camera Settings"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnCloseSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_glass_pill_active"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="6dp"
+                    android:text="DONE"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:text="AI CINEMA ENGINE"
+                        android:textColor="#38BDF8"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <Switch
+                        android:id="@+id/swAiAutoGrade"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Auto AI Cinema Grade After Recording"
+                        android:textColor="#FFFFFF" />
+
+                    <TextView
+                        android:id="@+id/btnAiScenePick"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginVertical="4dp"
+                        android:background="@drawable/bg_glass_pill"
+                        android:padding="10dp"
+                        android:text="AI Scene Mode: AUTO DETECT (Tap to change)"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp" />
+
+                    <Switch
+                        android:id="@+id/swKeepOriginal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Keep Both Original &amp; AI Cinema Copy"
+                        android:textColor="#FFFFFF" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="FORMATS &amp; RECORDING"
+                        android:textColor="#38BDF8"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCodecPick"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginVertical="4dp"
+                        android:background="@drawable/bg_glass_pill"
+                        android:padding="10dp"
+                        android:text="Format: High Efficiency (HEVC H.265)"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnBitratePick"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginVertical="4dp"
+                        android:background="@drawable/bg_glass_pill"
+                        android:padding="10dp"
+                        android:text="Video Bitrate: PRO (80 Mbps)"
+                        android:textColor="#E2E8F0"
+                        android:textSize="12sp" />
+
+                    <Switch
+                        android:id="@+id/swAudioRec"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Record High-Quality Audio (48kHz)"
+                        android:textColor="#FFFFFF" />
+
+                    <Switch
+                        android:id="@+id/swLockAeOnRec"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="false"
+                        android:paddingVertical="8dp"
+                        android:text="Lock Exposure &amp; WB During Recording"
+                        android:textColor="#FFFFFF" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginBottom="6dp"
+                        android:text="COMPOSITION &amp; CONTROLS"
+                        android:textColor="#38BDF8"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <Switch
+                        android:id="@+id/swHorizonLevel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Live Horizon Level (iOS Style)"
+                        android:textColor="#FFFFFF" />
+
+                    <Switch
+                        android:id="@+id/swVolumeShutter"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Use Volume Buttons for Shutter / Rec"
+                        android:textColor="#FFFFFF" />
+
+                    <Switch
+                        android:id="@+id/swMirrorFront"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Mirror Front Camera"
+                        android:textColor="#FFFFFF" />
+
+                    <Switch
+                        android:id="@+id/swHaptics"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Tactile Shutter Haptics"
+                        android:textColor="#FFFFFF" />
+
+                    <Switch
+                        android:id="@+id/swKeepAwake"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Keep Screen Awake While Shooting"
+                        android:textColor="#FFFFFF" />
+
+                    <Switch
+                        android:id="@+id/swPreserve"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        android:paddingVertical="8dp"
+                        android:text="Preserve Settings on Restart"
+                        android:textColor="#FFFFFF" />
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>
