@@ -26,9 +26,11 @@ import androidx.media3.transformer.Transformer
 import java.io.File
 import java.io.FileInputStream
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 enum class AiSceneType(val label: String) {
     AUTO("AUTO DETECT"),
@@ -43,8 +45,8 @@ enum class AiSceneType(val label: String) {
 
 data class SceneAnalysisResult(
     val detectedScene: AiSceneType,
-    val avgBrightness: Float,     // 0..1
-    val contrastSpread: Float,    // 0..1
+    val avgBrightness: Float,
+    val contrastSpread: Float,
     val qualityNote: String
 )
 
@@ -68,7 +70,8 @@ object AiCinemaEngine {
         analyzerExecutor.execute {
             val analysis = analyzeVideoScene(context, inputUri, forcedScene)
             mainHandler.post {
-                onStatus("AI Detected: ${analysis.detectedScene.label} \vert{}${analysis.qualityNote}", 15)
+                val statusMsg = "AI Detected: " + analysis.detectedScene.label + " - " + analysis.qualityNote
+                onStatus(statusMsg, 15)
                 startGpuCinemaGrading(
                     context = context,
                     inputUri = inputUri,
@@ -119,9 +122,9 @@ object AiCinemaEngine {
                         val b = Color.blue(c)
                         Color.RGBToHSV(r, g, b, hsv)
 
-                        val h = hsv[0] // 0..360
-                        val s = hsv[1] // 0..1
-                        val v = hsv[2] // 0..1
+                        val h = hsv[0]
+                        val s = hsv[1]
+                        val v = hsv[2]
 
                         val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
                         totalLuma += luma
@@ -144,7 +147,10 @@ object AiCinemaEngine {
             }
         } catch (_: Exception) {
         } finally {
-            try { retriever.release() } catch (_: Exception) {}
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
         }
 
         if (pixelCount == 0) {
@@ -154,7 +160,7 @@ object AiCinemaEngine {
 
         val avgLuma = (totalLuma / pixelCount).toFloat()
         val variance = ((totalLumaSq / pixelCount) - (avgLuma * avgLuma)).coerceAtLeast(0.0)
-        val stdDev = kotlin.math.sqrt(variance).toFloat()
+        val stdDev = sqrt(variance).toFloat()
         val edgeDensity = (edgeSum / pixelCount).toFloat()
 
         val greenRatio = greenNaturePx.toFloat() / pixelCount
@@ -181,7 +187,7 @@ object AiCinemaEngine {
 
         val qualityNote = when {
             avgLuma < 0.30f -> "Auto Bright & Shadow Clean"
-            stdDev < 0.16f -> "Flat/Log Detected -> Cinema Contrast"
+            stdDev < 0.16f -> "Flat/Log -> Cinema Contrast"
             else -> "Balanced Cinema Color"
         }
 
@@ -189,7 +195,6 @@ object AiCinemaEngine {
     }
 
     private fun buildCinemaEffects(analysis: SceneAnalysisResult): List<Effect> {
-        // Scene-specific RGB + Contrast + HSL grading recipes
         var redScale = 1.0f
         var greenScale = 1.0f
         var blueScale = 1.0f
@@ -200,48 +205,66 @@ object AiCinemaEngine {
 
         when (analysis.detectedScene) {
             AiSceneType.VILLAGE -> {
-                // Warm golden sunlit village film look
-                redScale = 1.09f; greenScale = 1.02f; blueScale = 0.90f
-                contrastBoost = 0.18f; saturation = 18f; lightness = 2f
+                redScale = 1.09f
+                greenScale = 1.02f
+                blueScale = 0.90f
+                contrastBoost = 0.18f
+                saturation = 18f
+                lightness = 2f
             }
             AiSceneType.CITY_BUILDING -> {
-                // Crisp urban teal & steel cinema look
-                redScale = 0.95f; greenScale = 1.01f; blueScale = 1.08f
-                contrastBoost = 0.24f; saturation = 12f; hueShift = -4f
+                redScale = 0.95f
+                greenScale = 1.01f
+                blueScale = 1.08f
+                contrastBoost = 0.24f
+                saturation = 12f
+                hueShift = -4f
             }
             AiSceneType.JUNGLE_FOREST -> {
-                // Deep moody emerald cinema look
-                redScale = 0.92f; greenScale = 1.08f; blueScale = 0.96f
-                contrastBoost = 0.22f; saturation = 20f; lightness = -3f
+                redScale = 0.92f
+                greenScale = 1.08f
+                blueScale = 0.96f
+                contrastBoost = 0.22f
+                saturation = 20f
+                lightness = -3f
             }
             AiSceneType.FARM_FIELD -> {
-                // Vibrant sunlit golden-green harvest look
-                redScale = 1.06f; greenScale = 1.07f; blueScale = 0.90f
-                contrastBoost = 0.16f; saturation = 24f; lightness = 3f
+                redScale = 1.06f
+                greenScale = 1.07f
+                blueScale = 0.90f
+                contrastBoost = 0.16f
+                saturation = 24f
+                lightness = 3f
             }
             AiSceneType.ROAD_HIGHWAY -> {
-                // Moody asphalt contrast film look
-                redScale = 1.04f; greenScale = 1.00f; blueScale = 0.97f
-                contrastBoost = 0.28f; saturation = 8f; lightness = -2f
+                redScale = 1.04f
+                greenScale = 1.00f
+                blueScale = 0.97f
+                contrastBoost = 0.28f
+                saturation = 8f
+                lightness = -2f
             }
             AiSceneType.NIGHT_CINEMA -> {
-                // Clean shadow + neon cool-amber balance
-                redScale = 1.03f; greenScale = 0.99f; blueScale = 1.09f
-                contrastBoost = 0.20f; saturation = 14f; lightness = 4f
+                redScale = 1.03f
+                greenScale = 0.99f
+                blueScale = 1.09f
+                contrastBoost = 0.20f
+                saturation = 14f
+                lightness = 4f
             }
             AiSceneType.LANDSCAPE_SKY, AiSceneType.AUTO -> {
-                // Epic cinema wide dynamic range
-                redScale = 1.04f; greenScale = 1.02f; blueScale = 1.05f
-                contrastBoost = 0.20f; saturation = 20f
+                redScale = 1.04f
+                greenScale = 1.02f
+                blueScale = 1.05f
+                contrastBoost = 0.20f
+                saturation = 20f
             }
         }
 
-        // Auto-Check Adjustment: if video was recorded in Flat Log (low contrastSpread), add extra cinema punch
         if (analysis.contrastSpread < 0.17f) {
             contrastBoost = (contrastBoost + 0.12f).coerceAtMost(0.42f)
             saturation = (saturation + 8f).coerceAtMost(35f)
         }
-        // Auto-Exposure Check: lift dark videos gently, tame overexposed videos
         if (analysis.avgBrightness < 0.28f) {
             lightness = (lightness + 6f).coerceAtMost(14f)
         } else if (analysis.avgBrightness > 0.72f) {
@@ -271,7 +294,7 @@ object AiCinemaEngine {
         onStatus: (String, Int) -> Unit,
         onFinished: (Boolean, String) -> Unit
     ) {
-        val tempOutFile = File(context.cacheDir, "ai_cinema_${System.currentTimeMillis()}.mp4")
+        val tempOutFile = File(context.cacheDir, "ai_cinema_" + System.currentTimeMillis() + ".mp4")
         if (tempOutFile.exists()) tempOutFile.delete()
 
         val effects = Effects(emptyList(), buildCinemaEffects(analysis))
@@ -291,11 +314,14 @@ object AiCinemaEngine {
                         val savedOk = saveGradedFileToGallery(context, tempOutFile, analysis.detectedScene)
                         tempOutFile.delete()
                         if (savedOk && !keepOriginal) {
-                            try { context.contentResolver.delete(inputUri, null, null) } catch (_: Exception) {}
+                            try {
+                                context.contentResolver.delete(inputUri, null, null)
+                            } catch (_: Exception) {
+                            }
                         }
                         mainHandler.post {
                             if (savedOk) {
-                                onFinished(true, "AI Cinema Ready (${analysis.detectedScene.label}) -> Saved in Gallery!")
+                                onFinished(true, "AI Cinema Ready (" + analysis.detectedScene.label + ") - Saved in Gallery!")
                             } else {
                                 onFinished(false, "AI Grade finished but Gallery save failed.")
                             }
@@ -312,7 +338,7 @@ object AiCinemaEngine {
                     activeTransformer = null
                     tempOutFile.delete()
                     mainHandler.post {
-                        onFinished(false, "AI Grade skipped: ${exportException.message}")
+                        onFinished(false, "AI Grade skipped: " + exportException.message)
                     }
                 }
             })
@@ -327,7 +353,7 @@ object AiCinemaEngine {
                 val state = transformer.getProgress(progressHolder)
                 if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
                     val pct = (15 + (progressHolder.progress * 0.85f)).toInt().coerceIn(15, 99)
-                    onStatus("AI Cinema Grading (${analysis.detectedScene.label}):$pct%", pct)
+                    onStatus("AI Cinema Grading (" + analysis.detectedScene.label + "): " + pct + "%", pct)
                 }
                 mainHandler.postDelayed(this, 250)
             }
@@ -339,9 +365,9 @@ object AiCinemaEngine {
         return try {
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "AI_CINEMA_${scene.name}_$ts.mp4")
+                put(MediaStore.Video.Media.DISPLAY_NAME, "AI_CINEMA_" + scene.name + "_" + ts + ".mp4")
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/RawCamPro")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/RawCamPro")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
