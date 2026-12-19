@@ -5,9 +5,16 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.camera2.*
 import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.OutputConfiguration
@@ -21,38 +28,44 @@ import android.os.*
 import android.provider.MediaStore
 import android.util.Range
 import android.util.Size
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.view.WindowManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.atan2
 
 enum class CameraMode {
     RAW_VIDEO, RAW_PHOTO, NORMAL_PHOTO, NORMAL_VIDEO, SLOW_MO
 }
 
-enum class VideoResolution(val label: String, val targetW: Int, val targetH: Int, val bitrate: Int) {
-    UHD_4K("4K", 3840, 2160, 100_000_000),
-    QHD_2K("2K", 2560, 1440, 65_000_000),
-    FHD_1080P("1080P", 1920, 1080, 45_000_000)
+enum class VideoResolution(val label: String, val targetW: Int, val targetH: Int) {
+    UHD_4K("4K", 3840, 2160),
+    QHD_2K("2K", 2560, 1440),
+    FHD_1080P("1080P", 1920, 1080)
 }
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private lateinit var textureView: TextureView
     private lateinit var gridOverlay: GridOverlayView
     private lateinit var tvHud: TextView
     private lateinit var tvRecTimer: TextView
 
+    private lateinit var btnAiCine: TextView
+    private lateinit var btnSettings: TextView
     private lateinit var btnRes: TextView
     private lateinit var btnFps: TextView
     private lateinit var btnProfile: TextView
@@ -65,6 +78,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnShutter: FrameLayout
     private lateinit var shutterInner: View
     private lateinit var lensContainer: LinearLayout
+
+    private lateinit var boxAiProgress: LinearLayout
+    private lateinit var tvAiStatus: TextView
+    private lateinit var progressAi: ProgressBar
 
     private lateinit var modeRawVid: TextView
     private lateinit var modeRawPic: TextView
@@ -82,7 +99,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnAutoManual: TextView
     private lateinit var btnRawDual: TextView
 
+    // Apple-style Settings Overlay
+    private lateinit var overlaySettings: FrameLayout
+    private lateinit var btnCloseSettings: TextView
+    private lateinit var swAiAutoGrade: Switch
+    private lateinit var btnAiScenePick: TextView
+    private lateinit var swKeepOriginal: Switch
+    private lateinit var btnCodecPick: TextView
+    private lateinit var btnBitratePick: TextView
+    private lateinit var swAudioRec: Switch
+    private lateinit var swLockAeOnRec: Switch
+    private lateinit var swHorizonLevel: Switch
+    private lateinit var swVolumeShutter: Switch
+    private lateinit var swMirrorFront: Switch
+    private lateinit var swHaptics: Switch
+    private lateinit var swKeepAwake: Switch
+    private lateinit var swPreserve: Switch
+
     private lateinit var cameraManager: CameraManager
+    private lateinit var sensorManager: SensorManager
+    private var accelerometer: Sensor? = null
+
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var rawImageReader: ImageReader? = null
@@ -92,7 +129,6 @@ class MainActivity : AppCompatActivity() {
     private var isFrontCamera = false
     private val backLensIds = mutableListOf<String>()
 
-    // Crash-proof camera lock
     private val cameraOpenCloseLock = Semaphore(1)
     private var backgroundThread: HandlerThread? = null
     private var backgroundHandler: Handler? = null
@@ -108,12 +144,29 @@ class MainActivity : AppCompatActivity() {
     private var targetFpsRange = Range(60, 60)
 
     private var isRecording = false
+    private var isAiProcessing = false
     private var isTorchOn = false
     private var isGridOn = true
     private var isStabOn = true
-    private var isRawDualSave = true // Saves DNG + Crisp JPG for Gallery clarity
+    private var isRawDualSave = true
     private var supportsContrastCurve = false
     private var recStartTimeMs = 0L
+
+    // Apple-style Settings State
+    private var aiAutoCinemaEnabled = true
+    private var selectedAiScene = AiSceneType.AUTO
+    private var keepOriginalCopy = true
+    private var useHevcCodec = true // true = HEVC, false = H.264
+    private val bitrateOptions = listOf(40_000_000, 80_000_000, 120_000_000)
+    private var bitrateIndex = 1 // 80 Mbps Pro default
+    private var recordAudioEnabled = true
+    private var lockAeOnRecord = false
+    private var horizonLevelEnabled = true
+    private var volumeShutterEnabled = true
+    private var mirrorFrontEnabled = true
+    private var hapticsEnabled = true
+    private var keepAwakeEnabled = true
+    private var preserveSettingsEnabled = true
 
     // Grading, Denoise & Manual State
     private val gradingState = GradingState()
@@ -122,7 +175,7 @@ class MainActivity : AppCompatActivity() {
     private var exposureRange = Range(100_000L, 100_000_000L)
     private var minFocusDist = 0f
     private var manualIso = 400
-    private var manualShutterNs = 8_333_333L // 1/120s (safe for 60fps)
+    private var manualShutterNs = 8_333_333L
     private var manualFocusDist = 0f
 
     // Live FPS Counter
@@ -140,9 +193,15 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+
         bindViews()
+        loadSavedSettings()
         setupListeners()
+        syncSettingsUI()
         updateModeButtonsUI()
+        applyWindowFlags()
         requestNeededPermissions()
     }
 
@@ -152,6 +211,8 @@ class MainActivity : AppCompatActivity() {
         tvHud = findViewById(R.id.tvHud)
         tvRecTimer = findViewById(R.id.tvRecTimer)
 
+        btnAiCine = findViewById(R.id.btnAiCine)
+        btnSettings = findViewById(R.id.btnSettings)
         btnRes = findViewById(R.id.btnRes)
         btnFps = findViewById(R.id.btnFps)
         btnProfile = findViewById(R.id.btnProfile)
@@ -164,6 +225,10 @@ class MainActivity : AppCompatActivity() {
         btnShutter = findViewById(R.id.btnShutter)
         shutterInner = findViewById(R.id.shutterInner)
         lensContainer = findViewById(R.id.lensContainer)
+
+        boxAiProgress = findViewById(R.id.boxAiProgress)
+        tvAiStatus = findViewById(R.id.tvAiStatus)
+        progressAi = findViewById(R.id.progressAi)
 
         modeRawVid = findViewById(R.id.modeRawVid)
         modeRawPic = findViewById(R.id.modeRawPic)
@@ -180,7 +245,141 @@ class MainActivity : AppCompatActivity() {
         boxManual = findViewById(R.id.boxManual)
         btnAutoManual = findViewById(R.id.btnAutoManual)
         btnRawDual = findViewById(R.id.btnRawDual)
+
+        overlaySettings = findViewById(R.id.overlaySettings)
+        btnCloseSettings = findViewById(R.id.btnCloseSettings)
+        swAiAutoGrade = findViewById(R.id.swAiAutoGrade)
+        btnAiScenePick = findViewById(R.id.btnAiScenePick)
+        swKeepOriginal = findViewById(R.id.swKeepOriginal)
+        btnCodecPick = findViewById(R.id.btnCodecPick)
+        btnBitratePick = findViewById(R.id.btnBitratePick)
+        swAudioRec = findViewById(R.id.swAudioRec)
+        swLockAeOnRec = findViewById(R.id.swLockAeOnRec)
+        swHorizonLevel = findViewById(R.id.swHorizonLevel)
+        swVolumeShutter = findViewById(R.id.swVolumeShutter)
+        swMirrorFront = findViewById(R.id.swMirrorFront)
+        swHaptics = findViewById(R.id.swHaptics)
+        swKeepAwake = findViewById(R.id.swKeepAwake)
+        swPreserve = findViewById(R.id.swPreserve)
     }
+
+    // ==================== APPLE-STYLE PERSISTENT SETTINGS ====================
+
+    private fun loadSavedSettings() {
+        val prefs = getSharedPreferences("rawcam_pro_prefs", Context.MODE_PRIVATE)
+        preserveSettingsEnabled = prefs.getBoolean("preserve", true)
+        aiAutoCinemaEnabled = prefs.getBoolean("ai_auto", true)
+        selectedAiScene = AiSceneType.values()[prefs.getInt("ai_scene", 0).coerceIn(0, AiSceneType.values().lastIndex)]
+        keepOriginalCopy = prefs.getBoolean("keep_orig", true)
+        useHevcCodec = prefs.getBoolean("hevc", true)
+        bitrateIndex = prefs.getInt("bitrate_idx", 1).coerceIn(0, 2)
+        recordAudioEnabled = prefs.getBoolean("audio", true)
+        lockAeOnRecord = prefs.getBoolean("lock_ae", false)
+        horizonLevelEnabled = prefs.getBoolean("level", true)
+        volumeShutterEnabled = prefs.getBoolean("vol_shutter", true)
+        mirrorFrontEnabled = prefs.getBoolean("mirror_front", true)
+        hapticsEnabled = prefs.getBoolean("haptics", true)
+        keepAwakeEnabled = prefs.getBoolean("keep_awake", true)
+
+        if (preserveSettingsEnabled) {
+            currentMode = CameraMode.values()[prefs.getInt("mode", 0).coerceIn(0, CameraMode.values().lastIndex)]
+            currentRes = VideoResolution.values()[prefs.getInt("res", 0).coerceIn(0, VideoResolution.values().lastIndex)]
+            selectedFpsIndex = prefs.getInt("fps_idx", 2).coerceIn(0, fpsOptions.lastIndex)
+            isGridOn = prefs.getBoolean("grid", true)
+            gradingState.denoiseLevel = prefs.getInt("denoise", 0).coerceIn(0, 100)
+        }
+    }
+
+    private fun saveSettings() {
+        getSharedPreferences("rawcam_pro_prefs", Context.MODE_PRIVATE).edit().apply {
+            putBoolean("preserve", preserveSettingsEnabled)
+            putBoolean("ai_auto", aiAutoCinemaEnabled)
+            putInt("ai_scene", selectedAiScene.ordinal)
+            putBoolean("keep_orig", keepOriginalCopy)
+            putBoolean("hevc", useHevcCodec)
+            putInt("bitrate_idx", bitrateIndex)
+            putBoolean("audio", recordAudioEnabled)
+            putBoolean("lock_ae", lockAeOnRecord)
+            putBoolean("level", horizonLevelEnabled)
+            putBoolean("vol_shutter", volumeShutterEnabled)
+            putBoolean("mirror_front", mirrorFrontEnabled)
+            putBoolean("haptics", hapticsEnabled)
+            putBoolean("keep_awake", keepAwakeEnabled)
+            putInt("mode", currentMode.ordinal)
+            putInt("res", currentRes.ordinal)
+            putInt("fps_idx", selectedFpsIndex)
+            putBoolean("grid", isGridOn)
+            putInt("denoise", gradingState.denoiseLevel)
+            apply()
+        }
+    }
+
+    private fun syncSettingsUI() {
+        swAiAutoGrade.isChecked = aiAutoCinemaEnabled
+        btnAiScenePick.text = "AI Scene Mode: ${selectedAiScene.label} (Tap to change)"
+        swKeepOriginal.isChecked = keepOriginalCopy
+        btnCodecPick.text = if (useHevcCodec) "Format: High Efficiency (HEVC H.265)" else "Format: Most Compatible (H.264 AVC)"
+        btnBitratePick.text = when (bitrateIndex) {
+            0 -> "Video Bitrate: STANDARD (40 Mbps)"
+            1 -> "Video Bitrate: PRO (80 Mbps)"
+            else -> "Video Bitrate: EXTREME (120 Mbps)"
+        }
+        swAudioRec.isChecked = recordAudioEnabled
+        swLockAeOnRec.isChecked = lockAeOnRecord
+        swHorizonLevel.isChecked = horizonLevelEnabled
+        swVolumeShutter.isChecked = volumeShutterEnabled
+        swMirrorFront.isChecked = mirrorFrontEnabled
+        swHaptics.isChecked = hapticsEnabled
+        swKeepAwake.isChecked = keepAwakeEnabled
+        swPreserve.isChecked = preserveSettingsEnabled
+
+        btnAiCine.text = if (aiAutoCinemaEnabled) "AI CINE: ON" else "AI CINE: OFF"
+        btnAiCine.setBackgroundResource(if (aiAutoCinemaEnabled) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        btnRes.text = currentRes.label
+        val fps = fpsOptions[selectedFpsIndex]
+        btnFps.text = if (fps == 60) "60 FPS LOCK" else "$fps FPS"
+        gridOverlay.showGrid = isGridOn
+        gridOverlay.showLevel = horizonLevelEnabled
+        btnGrid.text = if (isGridOn) "GRID: ON" else "GRID: OFF"
+        findViewById<SeekBar>(R.id.seekDenoise).progress = gradingState.denoiseLevel
+    }
+
+    private fun applyWindowFlags() {
+        if (keepAwakeEnabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun vibrateClick() {
+        if (!hapticsEnabled) return
+        try {
+            val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+            vm.defaultVibrator.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (_: Exception) {}
+    }
+
+    // Apple-style Volume Button Shutter
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumeShutterEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (overlaySettings.visibility != View.VISIBLE && !isAiProcessing) {
+                btnShutter.performClick()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // Live Horizon Level Sensor
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER && horizonLevelEnabled) {
+            val ax = event.values[0]
+            val ay = event.values[1]
+            val angleRad = atan2(ax.toDouble(), ay.toDouble())
+            val deg = Math.toDegrees(angleRad).toFloat().coerceIn(-45f, 45f)
+            gridOverlay.tiltDegrees = deg
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun discoverLensesSafe() {
         try {
@@ -229,7 +428,6 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupListeners() {
-        // Tap-to-Focus on Preview
         textureView.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_DOWN) {
                 gridOverlay.showFocusAt(event.x, event.y)
@@ -238,6 +436,63 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
+        // Settings Modal Open/Close & Toggles
+        btnSettings.setOnClickListener {
+            if (isRecording) return@setOnClickListener
+            overlaySettings.visibility = View.VISIBLE
+        }
+        btnCloseSettings.setOnClickListener {
+            overlaySettings.visibility = View.GONE
+            saveSettings()
+        }
+
+        btnAiCine.setOnClickListener {
+            aiAutoCinemaEnabled = !aiAutoCinemaEnabled
+            syncSettingsUI()
+            saveSettings()
+        }
+        swAiAutoGrade.setOnCheckedChangeListener { _, checked ->
+            aiAutoCinemaEnabled = checked
+            btnAiCine.text = if (checked) "AI CINE: ON" else "AI CINE: OFF"
+            btnAiCine.setBackgroundResource(if (checked) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        }
+        btnAiScenePick.setOnClickListener {
+            val scenes = AiSceneType.values()
+            selectedAiScene = scenes[(selectedAiScene.ordinal + 1) % scenes.size]
+            btnAiScenePick.text = "AI Scene Mode: ${selectedAiScene.label} (Tap to change)"
+        }
+        swKeepOriginal.setOnCheckedChangeListener { _, checked -> keepOriginalCopy = checked }
+        btnCodecPick.setOnClickListener {
+            useHevcCodec = !useHevcCodec
+            btnCodecPick.text = if (useHevcCodec) "Format: High Efficiency (HEVC H.265)" else "Format: Most Compatible (H.264 AVC)"
+        }
+        btnBitratePick.setOnClickListener {
+            bitrateIndex = (bitrateIndex + 1) % bitrateOptions.size
+            btnBitratePick.text = when (bitrateIndex) {
+                0 -> "Video Bitrate: STANDARD (40 Mbps)"
+                1 -> "Video Bitrate: PRO (80 Mbps)"
+                else -> "Video Bitrate: EXTREME (120 Mbps)"
+            }
+        }
+        swAudioRec.setOnCheckedChangeListener { _, checked -> recordAudioEnabled = checked }
+        swLockAeOnRec.setOnCheckedChangeListener { _, checked -> lockAeOnRecord = checked }
+        swHorizonLevel.setOnCheckedChangeListener { _, checked ->
+            horizonLevelEnabled = checked
+            gridOverlay.showLevel = checked
+        }
+        swVolumeShutter.setOnCheckedChangeListener { _, checked -> volumeShutterEnabled = checked }
+        swMirrorFront.setOnCheckedChangeListener { _, checked ->
+            mirrorFrontEnabled = checked
+            textureView.scaleX = if (isFrontCamera && mirrorFrontEnabled) -1f else 1f
+        }
+        swHaptics.setOnCheckedChangeListener { _, checked -> hapticsEnabled = checked }
+        swKeepAwake.setOnCheckedChangeListener { _, checked ->
+            keepAwakeEnabled = checked
+            applyWindowFlags()
+        }
+        swPreserve.setOnCheckedChangeListener { _, checked -> preserveSettingsEnabled = checked }
+
+        // Modes
         modeRawVid.setOnClickListener { switchMode(CameraMode.RAW_VIDEO) }
         modeRawPic.setOnClickListener { switchMode(CameraMode.RAW_PHOTO) }
         modePhoto.setOnClickListener { switchMode(CameraMode.NORMAL_PHOTO) }
@@ -249,6 +504,7 @@ class MainActivity : AppCompatActivity() {
             val vals = VideoResolution.values()
             currentRes = vals[(currentRes.ordinal + 1) % vals.size]
             btnRes.text = currentRes.label
+            saveSettings()
             updateHudUI()
         }
 
@@ -260,6 +516,7 @@ class MainActivity : AppCompatActivity() {
             btnFps.setBackgroundResource(if (fps >= 60) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
             resolveFpsRange()
             updateRepeatingRequest()
+            saveSettings()
             updateHudUI()
         }
 
@@ -300,13 +557,13 @@ class MainActivity : AppCompatActivity() {
             gridOverlay.showGrid = isGridOn
             btnGrid.text = if (isGridOn) "GRID: ON" else "GRID: OFF"
             btnGrid.setBackgroundResource(if (isGridOn) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+            saveSettings()
         }
 
         btnProDrawer.setOnClickListener {
             panelProControls.visibility = if (panelProControls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
 
-        // Pro Drawer 3 Tabs
         tabClean.setOnClickListener { showDrawerTab(0) }
         tabGrading.setOnClickListener { showDrawerTab(1) }
         tabManual.setOnClickListener { showDrawerTab(2) }
@@ -329,11 +586,17 @@ class MainActivity : AppCompatActivity() {
             isFrontCamera = !isFrontCamera
             activeCameraId = if (isFrontCamera) findCameraByFacing(CameraCharacteristics.LENS_FACING_FRONT) ?: activeCameraId
             else backLensIds.firstOrNull() ?: "0"
+            textureView.scaleX = if (isFrontCamera && mirrorFrontEnabled) -1f else 1f
             buildLensButtons()
             reopenCamera()
         }
 
         btnShutter.setOnClickListener {
+            if (isAiProcessing) {
+                Toast.makeText(this, "Wait for AI Cinema Grading to finish...", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            vibrateClick()
             when (currentMode) {
                 CameraMode.RAW_VIDEO, CameraMode.NORMAL_VIDEO, CameraMode.SLOW_MO -> {
                     if (isRecording) stopRecording() else startRecording()
@@ -343,7 +606,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // TAB 1: Particle Removal & Clarity Sliders
+        // TAB 1: Particle / Noise Removal & Clarity Sliders
         val tvDenoise = findViewById<TextView>(R.id.tvDenoiseVal)
         val tvBlackCrush = findViewById<TextView>(R.id.tvBlackCrushVal)
         val tvClarity = findViewById<TextView>(R.id.tvClarityVal)
@@ -370,7 +633,7 @@ class MainActivity : AppCompatActivity() {
             updateRepeatingRequest()
         }
 
-        // TAB 2: Advanced Color Grading Sliders
+        // TAB 2: Advanced Color Grading
         val tvContrast = findViewById<TextView>(R.id.tvContrastVal)
         val tvShadows = findViewById<TextView>(R.id.tvShadowsVal)
         val tvHighlights = findViewById<TextView>(R.id.tvHighlightsVal)
@@ -393,17 +656,17 @@ class MainActivity : AppCompatActivity() {
             updateRepeatingRequest()
         }
         bindSlider(R.id.seekTemp) { p ->
-            gradingState.temperature = (p - 50) / 333f // -0.15 to +0.15
+            gradingState.temperature = (p - 50) / 333f
             tvTemp.text = "Temperature (Cool / Warm): ${(p - 50) * 2}%"
             updateRepeatingRequest()
         }
         bindSlider(R.id.seekTint) { p ->
-            gradingState.tint = (p - 50) / 416f // -0.12 to +0.12
+            gradingState.tint = (p - 50) / 416f
             tvTint.text = "Tint (Green / Magenta): ${(p - 50) * 2}%"
             updateRepeatingRequest()
         }
 
-        // TAB 3: Manual Pro Sliders
+        // TAB 3: Manual Pro
         val tvIso = findViewById<TextView>(R.id.tvIsoVal)
         val tvShutter = findViewById<TextView>(R.id.tvShutterVal)
         val tvFocus = findViewById<TextView>(R.id.tvFocusVal)
@@ -449,7 +712,7 @@ class MainActivity : AppCompatActivity() {
                 if (fromUser) onChange(progress)
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { saveSettings() }
         })
     }
 
@@ -457,14 +720,15 @@ class MainActivity : AppCompatActivity() {
         if (isRecording) return
         currentMode = mode
         if (mode == CameraMode.SLOW_MO) {
-            selectedFpsIndex = 4 // 120 FPS
+            selectedFpsIndex = 4
             btnFps.text = "120 FPS"
         } else if (mode == CameraMode.RAW_VIDEO || mode == CameraMode.NORMAL_VIDEO) {
-            selectedFpsIndex = 2 // 60 FPS Lock
+            selectedFpsIndex = 2
             btnFps.text = "60 FPS LOCK"
         }
         updateModeButtonsUI()
         resolveFpsRange()
+        saveSettings()
         startPreviewSession()
     }
 
@@ -510,17 +774,14 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         startBackgroundThread()
-        if (hasCameraPermission()) {
-            discoverLensesSafe()
-        }
-        if (textureView.isAvailable) {
-            safeOpenCamera()
-        } else {
-            textureView.surfaceTextureListener = surfaceTextureListener
-        }
+        accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        if (hasCameraPermission()) discoverLensesSafe()
+        if (textureView.isAvailable) safeOpenCamera()
+        else textureView.surfaceTextureListener = surfaceTextureListener
     }
 
     override fun onPause() {
+        sensorManager.unregisterListener(this)
         if (isRecording) stopRecording()
         closeCamera()
         stopBackgroundThread()
@@ -528,9 +789,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, w: Int, h: Int) {
-            safeOpenCamera()
-        }
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, w: Int, h: Int) { safeOpenCamera() }
         override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, w: Int, h: Int) {}
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture) = true
         override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
@@ -605,7 +864,6 @@ class MainActivity : AppCompatActivity() {
             val chars = cameraManager.getCameraCharacteristics(activeCameraId)
             val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: arrayOf()
             val desired = fpsOptions[selectedFpsIndex]
-            // Compulsory lock: strictly prefer [desired, desired] (e.g. [60, 60]) first!
             targetFpsRange = ranges.firstOrNull { it.lower == desired && it.upper == desired }
                 ?: ranges.firstOrNull { it.upper == desired && it.lower >= desired / 2 }
                 ?: ranges.firstOrNull { it.upper == desired }
@@ -632,7 +890,7 @@ class MainActivity : AppCompatActivity() {
                 (x + halfSize).coerceIn(0, sensorRect.width()),
                 (y + halfSize).coerceIn(0, sensorRect.height())
             )
-            manualFocusDist = 0f // switch back to AF on tap
+            manualFocusDist = 0f
             val builder = device.createCaptureRequest(if (isRecording) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(Surface(texture))
                 if (isRecording && mediaRecorder != null) addTarget(mediaRecorder!!.surface)
@@ -646,14 +904,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAllProControls(builder: CaptureRequest.Builder) {
-        // 1. Compulsory 60 FPS Lock
         builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFpsRange)
         val desiredFps = targetFpsRange.upper.coerceAtLeast(24)
         val targetFrameDurationNs = 1_000_000_000L / desiredFps
 
         builder.set(CaptureRequest.FLASH_MODE, if (isTorchOn) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
-
-        // OIS + Video Stabilization
         builder.set(
             CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
             if (isStabOn) CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
@@ -663,10 +918,18 @@ class MainActivity : AppCompatActivity() {
             if (isStabOn) CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON else CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
         )
 
+        // Apple-style Lock Exposure & WB during Recording
+        if (isRecording && lockAeOnRecord && !isManualExposure) {
+            builder.set(CaptureRequest.CONTROL_AE_LOCK, true)
+            builder.set(CaptureRequest.CONTROL_AWB_LOCK, true)
+        } else {
+            builder.set(CaptureRequest.CONTROL_AE_LOCK, false)
+            builder.set(CaptureRequest.CONTROL_AWB_LOCK, false)
+        }
+
         if (isManualExposure) {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
             builder.set(CaptureRequest.SENSOR_SENSITIVITY, manualIso)
-            // Keep shutter <= frame duration so 60 FPS NEVER drops
             val safeShutter = manualShutterNs.coerceAtMost(targetFrameDurationNs)
             builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, safeShutter)
             builder.set(CaptureRequest.SENSOR_FRAME_DURATION, targetFrameDurationNs)
@@ -721,7 +984,6 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread { Toast.makeText(this, "RAW (.dng) not supported on this lens — switch to 1x", Toast.LENGTH_SHORT).show() }
                 }
 
-                // Dual Save: Also add Crisp JPEG so Gallery shows crystal-clear photo
                 if (isRawDualSave) {
                     val jpgSizes = map?.getOutputSizes(ImageFormat.JPEG)
                     if (!jpgSizes.isNullOrEmpty()) {
@@ -776,9 +1038,7 @@ class MainActivity : AppCompatActivity() {
             val template = if (isRecording) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
             val builder = device.createCaptureRequest(template).apply {
                 addTarget(Surface(texture))
-                if (isRecording && mediaRecorder != null) {
-                    addTarget(mediaRecorder!!.surface)
-                }
+                if (isRecording && mediaRecorder != null) addTarget(mediaRecorder!!.surface)
                 applyAllProControls(this)
             }
             session.setRepeatingRequest(builder.build(), fpsCaptureCallback, handler)
@@ -803,7 +1063,6 @@ class MainActivity : AppCompatActivity() {
                 if (isRaw && rawImageReader != null) addTarget(rawImageReader!!.surface)
                 if (jpegImageReader != null) addTarget(jpegImageReader!!.surface)
                 applyAllProControls(this)
-                // For crisp Gallery JPG clarity
                 set(CaptureRequest.JPEG_QUALITY, 100.toByte())
                 set(CaptureRequest.JPEG_ORIENTATION, if (isFrontCamera) 270 else 90)
             }
@@ -880,8 +1139,22 @@ class MainActivity : AppCompatActivity() {
     private fun saveJpegToGallery(image: Image, isDualCompanion: Boolean) {
         try {
             val buffer = image.planes[0].buffer
-            val bytes = ByteArray(buffer.remaining())
+            var bytes = ByteArray(buffer.remaining())
             buffer.get(bytes)
+
+            // Apple-style Mirror Front Camera Photo
+            if (isFrontCamera && mirrorFrontEnabled) {
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null) {
+                    val matrix = Matrix().apply { preScale(-1f, 1f) }
+                    val flipped = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+                    val out = ByteArrayOutputStream()
+                    flipped.compress(Bitmap.CompressFormat.JPEG, 98, out)
+                    bytes = out.toByteArray()
+                    bmp.recycle()
+                    flipped.recycle()
+                }
+            }
 
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val prefix = if (isDualCompanion) "RAW_CLARITY_" else "IMG_"
@@ -902,7 +1175,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    // ==================== VIDEO RECORDING (COMPULSORY 60 FPS) ====================
+    // ==================== VIDEO RECORDING + AI AUTO CINEMA ====================
 
     private fun pickClosestVideoSize(): Size {
         val chars = cameraManager.getCameraCharacteristics(activeCameraId)
@@ -918,7 +1191,8 @@ class MainActivity : AppCompatActivity() {
 
         try {
             val videoSize = pickClosestVideoSize()
-            val hasAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val hasAudio = recordAudioEnabled &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val tag = "${currentMode.name}_${gradingState.profile.name}"
 
@@ -938,10 +1212,10 @@ class MainActivity : AppCompatActivity() {
                 setVideoSource(MediaRecorder.VideoSource.SURFACE)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setOutputFile(fd)
-                setVideoEncodingBitRate(currentRes.bitrate)
+                setVideoEncodingBitRate(bitrateOptions[bitrateIndex])
                 setVideoFrameRate(targetFpsRange.upper)
                 setVideoSize(videoSize.width, videoSize.height)
-                setVideoEncoder(MediaRecorder.VideoEncoder.HEVC)
+                setVideoEncoder(if (useHevcCodec) MediaRecorder.VideoEncoder.HEVC else MediaRecorder.VideoEncoder.H264)
                 if (hasAudio) {
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     setAudioEncodingBitRate(192_000)
@@ -998,15 +1272,45 @@ class MainActivity : AppCompatActivity() {
             captureSession?.abortCaptures()
             mediaRecorder?.stop()
         } catch (_: Exception) {}
+
+        val finishedUri = currentVideoUri
         cleanupRecorder(deleteFile = false)
 
         runOnUiThread {
             shutterInner.scaleX = 1.0f
             shutterInner.scaleY = 1.0f
-            Toast.makeText(this, "Video Saved to Gallery (Movies/RawCamPro)!", Toast.LENGTH_SHORT).show()
             updateHudUI()
         }
         startPreviewSession()
+
+        // Trigger AI Auto Cinema Color Grading if ON!
+        if (aiAutoCinemaEnabled && finishedUri != null) {
+            isAiProcessing = true
+            runOnUiThread {
+                boxAiProgress.visibility = View.VISIBLE
+                progressAi.progress = 5
+                tvAiStatus.text = "AI Analyzing Scene..."
+            }
+            AiCinemaEngine.processRecordedVideo(
+                context = this,
+                inputUri = finishedUri,
+                forcedScene = selectedAiScene,
+                keepOriginal = keepOriginalCopy,
+                onStatus = { statusText, pct ->
+                    tvAiStatus.text = statusText
+                    progressAi.progress = pct
+                },
+                onFinished = { _, message ->
+                    isAiProcessing = false
+                    boxAiProgress.visibility = View.GONE
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            )
+        } else {
+            runOnUiThread {
+                Toast.makeText(this, "Video Saved to Gallery (Movies/RawCamPro)!", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun cleanupRecorder(deleteFile: Boolean) {
